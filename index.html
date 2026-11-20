@@ -1,0 +1,1207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Starlink Sky Check</title>
+<script src="https://cdn.jsdelivr.net/npm/satellite.js@5.0.0/dist/satellite.min.js"></script>
+<script>window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.121.0/Build/Cesium/';</script>
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.121.0/Build/Cesium/Cesium.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.121.0/Build/Cesium/Widgets/widgets.css">
+<script src="starlink-tle.js"></script>
+<style>
+  :root{
+    --bg:#0a0e16; --card:#111827; --card2:#0d1420; --line:#233046; --text:#e6edf7; --muted:#8b98ae;
+    --sat:#5ab0ff; --eye:#f5b041; --bad:#ff6b6b; --warn:#f5b041; --good:#4cc38a;
+    --dim:#3d4a60; --blocked:#6b7488; --terrain:#c08a4a;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:20px 16px 40px}
+  header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
+  h1{margin:0;font-size:22px;letter-spacing:.2px}
+  header p{margin:4px 0 0;color:var(--muted);max-width:640px}
+  .status{color:var(--muted);font-size:12px}
+  .status b{color:var(--text);font-weight:600}
+  .grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:16px;margin-top:16px}
+  @media (max-width:900px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .card h2{margin:0 0 10px;font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+  .domewrap{position:relative}
+  canvas#dome{width:100%;aspect-ratio:1/1;display:block;cursor:crosshair;touch-action:manipulation}
+  .tip{position:absolute;pointer-events:none;background:#0b1220;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:12px;white-space:nowrap;display:none;z-index:2}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:8px;color:var(--muted);font-size:12px}
+  .legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+  .hint{color:var(--muted);font-size:12px;margin-top:6px}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .stack{display:flex;flex-direction:column;gap:16px}
+  button,.btn{background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 11px;font:inherit;font-size:13px;cursor:pointer}
+  button:hover{border-color:#3a4e70}
+  button.on{border-color:var(--sat);color:var(--sat)}
+  select{background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 9px;font:inherit}
+  .obj input[type=number]{width:78px}
+  label.chk{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--text);align-self:flex-end;padding-bottom:7px}
+  ul.passes li button{padding:2px 8px}
+  .cmp b{color:var(--text)}
+  input[type=number]{width:110px;background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 9px;font:inherit}
+  label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+  .kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .kpi{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .kpi .l{font-size:12px;color:var(--muted)}
+  .kpi .v{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
+  .kpi .s{font-size:12px;color:var(--muted)}
+  .verdict{margin-top:10px;padding:9px 12px;border-radius:10px;border:1px solid var(--line);font-weight:600}
+  .verdict.good{border-color:rgba(76,195,138,.6);color:var(--good)}
+  .verdict.warn{border-color:rgba(245,176,65,.6);color:var(--warn)}
+  .verdict.bad{border-color:rgba(255,107,107,.6);color:var(--bad)}
+  ul.passes{list-style:none;margin:0;padding:0}
+  ul.passes li{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+  ul.passes li:first-child{border-top:0}
+  ul.passes .n{color:var(--muted);font-size:12px}
+  .timeline{margin-top:16px}
+  svg#chart{width:100%;height:auto;display:block}
+  svg .ghost{fill:#1b2638}
+  svg .ok{fill:var(--sat)} svg .thin{fill:var(--warn)} svg .gap{fill:var(--bad)}
+  svg .axis{fill:var(--muted);font-size:20px}
+  svg .grid{stroke:#1a2435;stroke-width:1}
+  svg .sel{fill:none;stroke:#e6edf7;stroke-width:2}
+  svg .hit{fill:transparent;cursor:pointer}
+  input[type=range]{width:100%;accent-color:var(--sat)}
+  .tl-top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center;margin-bottom:6px}
+  .prog{height:4px;background:var(--card2);border-radius:4px;overflow:hidden;margin:4px 0 8px;display:none}
+  .prog > div{height:100%;width:100%;background:var(--sat);transform:scaleX(0);transform-origin:left;transition:transform .15s}
+  .fallback{display:none;border:1px solid rgba(245,176,65,.6)}
+  a{color:var(--sat)}
+  footer{margin-top:14px;color:var(--muted);font-size:12px}
+  .earth{margin-top:16px}
+  .globewrap{position:relative;height:480px;border-radius:10px;overflow:hidden;background:#000}
+  @media (max-width:900px){.globewrap{height:360px}}
+  #globe{position:absolute;inset:0}
+  .result{margin-top:16px}
+  .res-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px}
+  .res-head h2{margin:0}
+  .grade{display:inline-block;font-weight:700;font-size:14px;padding:3px 12px;border-radius:999px;border:1px solid var(--line);margin-right:8px}
+  .grade.great,.grade.good{color:var(--good);border-color:rgba(76,195,138,.6)}
+  .grade.fair{color:var(--warn);border-color:rgba(245,176,65,.6)}
+  .grade.poor{color:var(--bad);border-color:rgba(255,107,107,.6)}
+  .big{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;margin-top:12px}
+  .big .pct{font-size:52px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+  .big .cap{color:var(--muted);font-size:14px;max-width:360px}
+  .sentence{font-size:16px;margin:12px 0 0}
+  .fix{margin:12px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card2);font-weight:600}
+  .fix .k{color:var(--sat);font-weight:700;margin-right:6px}
+  .step h2{text-transform:none;letter-spacing:0;font-size:16px;color:var(--text);display:flex;align-items:center;gap:8px}
+  .step h2 .num{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:var(--sat);color:var(--bg);font-size:12px;flex:none}
+  .step .sub{font-size:13px;font-weight:600;color:var(--muted);margin:14px 0 6px}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .seg button{border:0;border-radius:0;padding:5px 10px}
+  .seg button.on{background:rgba(90,176,255,.15)}
+  .compass{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;max-width:420px}
+  .compass button{padding:7px 0}
+  form.search{display:flex;gap:8px}
+  input[type=search]{flex:1;min-width:0;background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;font-size:15px}
+  ul.results{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:4px}
+  ul.results button{width:100%;text-align:left}
+  ul.results .n{color:var(--muted);font-size:12px;margin-left:6px}
+  .place{margin-top:10px;font-size:13px;color:var(--muted)}
+  .place b{color:var(--text)}
+  details > summary{cursor:pointer;color:var(--muted);font-size:13px;padding:4px 0}
+  details > summary:hover{color:var(--text)}
+  details.card > summary{font-size:14px;font-weight:600}
+  .res-head h2{text-transform:none;letter-spacing:0;font-size:16px;color:var(--text)}
+  .details{margin-top:16px}
+  .details[open] > summary{margin-bottom:10px}
+  .filenote{position:absolute;left:12px;right:12px;top:12px;z-index:3;background:var(--card);border:1px solid rgba(245,176,65,.6);border-radius:10px;padding:10px 12px;font-size:13px}
+  .globemsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);text-align:center;padding:20px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Starlink Sky Check</h1>
+      <p>Every Starlink satellite over you right now, and whether your trees or buildings will cut your dish off over the next 6 hours.</p>
+    </div>
+    <div class="status" id="status">Loading…</div>
+  </header>
+
+  <div class="card fallback" id="fallback" style="margin-top:16px">
+    <h2>Couldn't load live orbits</h2>
+    <div id="fbmsg" class="hint"></div>
+    <div class="row" style="margin-top:8px">
+      <a class="btn" id="fblink" target="_blank" rel="noopener">Download the Starlink orbit file</a>
+      <label class="btn">Load the file here <input type="file" id="file" accept=".txt,.tle,text/plain" hidden></label>
+    </div>
+  </div>
+
+  <section class="card result" id="result" aria-live="polite">
+    <div class="res-head">
+      <h2 id="rTitle">Your result</h2>
+      <div class="row"><span class="hint" style="margin:0">Units</span><div class="seg units" role="group" aria-label="Length units"><button data-u="ft" class="on">ft</button><button data-u="m">m</button></div></div>
+    </div>
+    <div class="big">
+      <span class="pct" id="rPct">…</span>
+      <span class="cap"><span class="grade" id="rGrade">Checking</span><span class="hint" style="margin:0">rough guide</span><br>of the sky your dish needs is blocked over the next 6 hours</span>
+    </div>
+    <p class="sentence" id="rSentence">Working out your sky…</p>
+    <p class="fix" id="rFix" hidden></p>
+    <p class="hint" id="rMin"></p>
+    <p class="hint">Checking somewhere else? <a href="#step1">Change the spot in step 1</a>.</p>
+  </section>
+
+  <div class="card earth">
+    <div class="tl-top">
+      <h2 style="margin:0" id="earthTitle">Starlink over Earth right now</h2>
+      <div class="row"><button id="gMe" class="on">Zoom to me</button><button id="gGround">Ground view</button><button id="gFleet">Whole fleet</button></div>
+    </div>
+    <div class="globewrap">
+      <div id="globe"></div>
+      <div class="globemsg" id="globemsg">Loading the globe…</div>
+      <div class="tip" id="gtip"></div>
+      <div class="filenote" id="filenote" hidden>The 3D Earth can't load when this page is opened as a file. Close this tab and double-click <b>Open Starlink Sky Check.command</b> in the same folder.</div>
+    </div>
+    <div class="legend">
+      <span><i style="background:var(--good)"></i>You</span>
+      <span><i style="background:var(--sat)"></i>Usable by your dish (line to you)</span>
+      <span><i style="background:var(--blocked)"></i>Above you, but too low or blocked</span>
+      <span><i style="background:#c9d4e6;opacity:.6"></i>Rest of the fleet</span>
+    </div>
+    <div class="hint">Drag to spin, scroll or pinch to zoom. Tap a satellite to see its name, or tap the ground to check that spot. The green ring is the patch of sky your dish can reach.</div>
+  </div>
+
+  <div class="grid">
+    <div class="stack">
+      <section class="card step" id="step1">
+        <h2><span class="num">1</span>Where's the dish going?</h2>
+        <form class="search" id="sForm" role="search">
+          <input type="search" id="sQ" placeholder="Search a town, park or address" aria-label="Search for a place" autocomplete="off">
+          <button type="submit">Search</button>
+        </form>
+        <ul class="results" id="sResults"></ul>
+        <div class="row" style="margin-top:10px">
+          <button id="geo">Use my location</button>
+          <button id="pgh">Pittsburgh</button>
+          <button id="pYos">Yosemite Valley</button>
+          <button id="pOuray">Ouray, CO canyon</button>
+        </div>
+        <div class="place">Checking: <b id="placeName">Pittsburgh, PA</b></div>
+        <details style="margin-top:6px">
+          <summary>Enter coordinates</summary>
+          <div class="row" style="margin-top:6px">
+            <label class="f">Latitude<input type="number" id="lat" step="0.0001" min="-90" max="90"></label>
+            <label class="f">Longitude<input type="number" id="lon" step="0.0001" min="-180" max="180"></label>
+          </div>
+        </details>
+      </section>
+
+      <section class="card step obj" id="step2">
+        <h2><span class="num">2</span>Anything tall nearby?</h2>
+        <div class="hint" id="terrainMsg" style="margin-top:0">Checking the hills around here…</div>
+        <label class="chk" style="padding:6px 0 0;align-self:auto"><input type="checkbox" id="terrainOn" checked>Include hills</label>
+        <div class="sub">How high will the dish be?</div>
+        <label class="f"><span>Dish height (<span class="u">ft</span>)</span><input type="number" id="dishH" min="0" max="700" step="1" value="7"></label>
+        <div class="sub">Add trees and buildings</div>
+        <div class="row" id="qType">
+          <button data-q="tree" class="on">Tree</button>
+          <button data-q="house">House</button>
+          <button data-q="tall">Tall building</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <label class="f"><span>How tall (<span class="u">ft</span>)</span><input type="number" id="oH" min="0" step="1"></label>
+          <label class="f"><span>How far (<span class="u">ft</span>)</span><input type="number" id="oD" min="1" step="1"></label>
+          <label class="f"><span>How wide (<span class="u">ft</span>)</span><input type="number" id="oW" min="1" step="1"></label>
+        </div>
+        <div class="hint">Which way is it from the dish?</div>
+        <div class="compass" id="oDir" role="group" aria-label="Direction from the dish" style="margin-top:4px">
+          <button data-d="N" class="on">N</button><button data-d="NE">NE</button><button data-d="E">E</button><button data-d="SE">SE</button><button data-d="S">S</button><button data-d="SW">SW</button><button data-d="W">W</button><button data-d="NW">NW</button>
+        </div>
+        <button id="oAdd" style="margin-top:10px">Add it</button>
+        <ul class="passes" id="objList" style="margin-top:8px"></ul>
+        <div class="hint cmp" id="cmp"></div>
+      </section>
+
+      <section class="card step" id="step3">
+        <h2><span class="num">3</span>Your result</h2>
+        <div id="miniResult" class="hint" style="margin-top:0">Working it out…</div>
+        <div class="hint"><a href="#result">See the full result and the best fix at the top</a>.</div>
+      </section>
+    </div>
+
+    <div class="card">
+      <h2 id="domeTitle">Your sky right now</h2>
+      <div class="domewrap">
+        <canvas id="dome" aria-label="Sky dome showing Starlink satellites above the horizon"></canvas>
+        <div class="tip" id="tip"></div>
+      </div>
+      <div class="legend">
+        <span><i style="background:var(--sat)"></i>Usable by a dish</span>
+        <span><i style="background:var(--blocked)"></i>Blocked</span>
+        <span><i style="background:var(--dim)"></i>Too low for a dish</span>
+        <span><i style="background:var(--eye)"></i>Sunlit in your dark sky</span>
+        <span><i style="background:var(--terrain)"></i>Hills and ridges</span>
+      </div>
+      <div class="hint">Center is straight up, the edge is the horizon. Tap a dot to see which satellite it is. Click or tap open sky to mark a blocked patch, tap it again to clear.</div>
+      <details style="margin-top:6px">
+        <summary>Demo presets</summary>
+        <div class="row" style="margin-top:6px">
+          <button id="pClear" class="on">Clear sky</button>
+          <button id="pTrees">Trees to the north</button>
+          <button id="pCity">City street</button>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <div class="card timeline">
+    <div class="tl-top">
+      <h2 style="margin:0">Coverage, next 6 hours</h2>
+      <div class="row"><span class="status" id="tlLabel">Live</span><button id="now" class="on">Now</button></div>
+    </div>
+    <div class="prog" id="prog"><div></div></div>
+    <svg id="chart" viewBox="0 0 1000 200" preserveAspectRatio="none" aria-label="Usable satellites every 5 minutes for the next 6 hours"></svg>
+    <input type="range" id="slider" min="0" max="72" value="0" aria-label="Scrub through the next 6 hours">
+    <details>
+      <summary>How to read this chart</summary>
+      <div class="hint">Gray bars: satellites high enough for a dish with a clear sky. Colored bars: what's left after your obstructions. Red means nothing usable, amber means fewer than 5. Drag or tap to replay any moment.</div>
+    </details>
+  </div>
+
+  <details class="card details">
+    <summary>Details: satellite counts and naked-eye sightings</summary>
+    <h2 id="kpiTitle">Right now</h2>
+    <div class="kpis">
+      <div class="kpi"><div class="l">Satellites above you</div><div class="v" id="kAbove">–</div><div class="s">Starlink satellites</div></div>
+      <div class="kpi"><div class="l">Usable by a dish</div><div class="v" id="kUsable">–</div><div class="s">high enough for a dish and not blocked</div></div>
+      <div class="kpi"><div class="l">Sky lost to obstructions</div><div class="v" id="kLost">–</div><div class="s" id="kLostS">next 6 hours</div></div>
+      <div class="kpi"><div class="l">Weakest moment, next 6 h</div><div class="v" id="kMin">–</div><div class="s" id="kMinS">usable satellites</div></div>
+    </div>
+    <h2 style="margin-top:16px">Naked-eye sightings, next 6 h</h2>
+    <ul class="passes" id="passes"><li><span class="n">Waiting for orbit data…</span></li></ul>
+  </details>
+
+  <footer>
+    Orbit data: <a href="https://celestrak.org" target="_blank" rel="noopener">CelesTrak</a> (refreshed at most every 2 hours, per their usage policy). Orbits computed in your browser with satellite.js (SGP4).
+    Terrain: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a> (bare-earth elevation, so trees and buildings are not in it; add them yourself).
+    This checks line of sight only: how much sky you lose, not an outage forecast. It does not know whether Starlink is actually serving your area (capacity, ground stations, licensing). A dish needs a satellite at least about 25° above the horizon.
+  </footer>
+</div>
+
+<script>
+// CORE START (pure math, no DOM)
+const DEG = Math.PI / 180;
+const R_E = 6378.137;
+const MIN_EL = 25;      // approx. Starlink dish minimum elevation
+const EYE_EL = 10;      // naked-eye minimum elevation
+const DARK_SUN = -6;    // civil twilight: sky dark enough to spot satellites
+const STEP_MIN = 5, HOURS = 6;
+const NSTEPS = HOURS * 60 / STEP_MIN + 1;
+const SECTORS = 36;     // 10° obstruction wedges
+
+function parseTLE(text) {
+  const lines = text.split(/\r?\n/).map(l => l.replace(/\s+$/, '')).filter(Boolean);
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].startsWith('1 ') && lines[i + 1] && lines[i + 1].startsWith('2 ')) {
+      const prev = i > 0 ? lines[i - 1] : '';
+      const name = prev && !prev.startsWith('1 ') && !prev.startsWith('2 ') ? prev.trim() : 'NORAD ' + lines[i].slice(2, 7).trim();
+      try {
+        const rec = satellite.twoline2satrec(lines[i], lines[i + 1]);
+        // altitude from mean motion (rad/min). Low (< ~450 km) AND launched this year = fresh launch still
+        // climbing to its shell, usually the brightest. Low but old = re-entering, so not flagged.
+        const nRadS = rec.no / 60;
+        const alt = Math.cbrt(398600.4418 / (nRadS * nRadS)) - R_E;
+        const yy = parseInt(lines[i].slice(9, 11), 10);
+        const thisYY = new Date().getUTCFullYear() % 100;
+        if (!rec.error) out.push({ name, rec, alt, climbing: alt < 450 && (yy === thisYY || yy === thisYY - 1 && new Date().getUTCMonth() < 1) });
+      } catch (e) { /* skip bad record */ }
+      i++;
+    }
+  }
+  return out;
+}
+
+// Low-precision sun position (km, Earth-centered inertial). Good to ~0.01°, plenty for shadow tests.
+function sunEci(date) {
+  const n = date.getTime() / 86400000 + 2440587.5 - 2451545.0;
+  const L = (280.460 + 0.9856474 * n) % 360;
+  const g = ((357.528 + 0.9856003 * n) % 360) * DEG;
+  const lam = (L + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * DEG;
+  const eps = (23.439 - 0.0000004 * n) * DEG;
+  const d = 149597870.7 * (1.00014 - 0.01671 * Math.cos(g) - 0.00014 * Math.cos(2 * g));
+  return { x: d * Math.cos(lam), y: d * Math.cos(eps) * Math.sin(lam), z: d * Math.sin(eps) * Math.sin(lam) };
+}
+
+// Is the satellite in sunlight? Cylindrical Earth-shadow model.
+function isSunlit(r, sun) {
+  const sl = Math.hypot(sun.x, sun.y, sun.z);
+  const ux = sun.x / sl, uy = sun.y / sl, uz = sun.z / sl;
+  const d = r.x * ux + r.y * uy + r.z * uz;
+  if (d > 0) return true;
+  const px = r.x - d * ux, py = r.y - d * uy, pz = r.z - d * uz;
+  return Math.hypot(px, py, pz) > R_E;
+}
+
+// Positions of every satellite above the horizon at one moment.
+function snapshot(sats, date, obs) {
+  const gmst = satellite.gstime(date);
+  const sun = sunEci(date);
+  const sunEl = satellite.ecfToLookAngles(obs, satellite.eciToEcf(sun, gmst)).elevation / DEG;
+  const idx = [], az = [], el = [], lit = [];
+  for (let i = 0; i < sats.length; i++) {
+    const pv = satellite.propagate(sats[i].rec, date);
+    const p = pv && pv.position;
+    if (!p || !isFinite(p.x)) continue;
+    const look = satellite.ecfToLookAngles(obs, satellite.eciToEcf(p, gmst));
+    const e = look.elevation / DEG;
+    if (e <= 0) continue;
+    let a = look.azimuth / DEG; a = ((a % 360) + 360) % 360;
+    idx.push(i); az.push(a); el.push(e); lit.push(isSunlit(p, sun) ? 1 : 0);
+  }
+  return { t: date, sunEl, idx: Int32Array.from(idx), az: Float32Array.from(az), el: Float32Array.from(el), lit: Uint8Array.from(lit) };
+}
+
+const sectorOf = az => Math.floor(az / (360 / SECTORS)) % SECTORS;
+const COMPASS8 = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 };
+
+// A real object (tree, building) as the wedge of sky it hides from a dish at dishH metres.
+function objectWedge(o, dishH) {
+  const d = Math.max(o.d, 0.5);
+  return { el: Math.max(0, Math.atan2(o.h - dishH, d) / DEG), half: Math.atan2(o.w / 2, d) / DEG };
+}
+function objectsMask(objs, dishH) {
+  const m = new Array(SECTORS).fill(0), w = 360 / SECTORS;
+  for (const o of objs) {
+    const { el, half } = objectWedge(o, dishH);
+    if (el <= 0) continue;
+    for (let s = 0; s < SECTORS; s++) {
+      const a0 = s * w, a1 = a0 + w;
+      for (const k of [-360, 0, 360]) {
+        if (o.az - half + k < a1 && o.az + half + k > a0) { m[s] = Math.max(m[s], el); break; }
+      }
+    }
+  }
+  return m;
+}
+
+// ---- terrain horizon from elevation tiles (Terrarium PNG encoding) ----
+const TERRAIN_Z = 12, TERRAIN_MIN_M = 40, TERRAIN_MAX_M = 12000, TERRAIN_STEPS = 140, RAYS_PER_SECTOR = 3;
+const R_M = 6371000;
+function destPoint(lat, lon, az, d) {
+  const p1 = lat * DEG, l1 = lon * DEG, b = az * DEG, dr = d / R_M;
+  const p2 = Math.asin(Math.sin(p1) * Math.cos(dr) + Math.cos(p1) * Math.sin(dr) * Math.cos(b));
+  const l2 = l1 + Math.atan2(Math.sin(b) * Math.sin(dr) * Math.cos(p1), Math.cos(dr) - Math.sin(p1) * Math.sin(p2));
+  return [p2 / DEG, l2 / DEG];
+}
+// Global pixel coordinates at TERRAIN_Z (web mercator, 256 px tiles).
+function pixelOf(lat, lon) {
+  const n = 256 * 2 ** TERRAIN_Z, lr = lat * DEG;
+  return [(lon + 180) / 360 * n, (1 - Math.log(Math.tan(lr) + 1 / Math.cos(lr)) / Math.PI) / 2 * n];
+}
+async function loadTile(x, y) {
+  const r = await fetch('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/' + TERRAIN_Z + '/' + x + '/' + y + '.png');
+  if (!r.ok) throw new Error('elevation tile HTTP ' + r.status);
+  const bmp = await createImageBitmap(await r.blob());
+  const c = new OffscreenCanvas(256, 256), ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(bmp, 0, 0);
+  const px = ctx.getImageData(0, 0, 256, 256).data, h = new Float32Array(256 * 256);
+  for (let i = 0; i < h.length; i++) h[i] = px[i * 4] * 256 + px[i * 4 + 1] + px[i * 4 + 2] / 256 - 32768;
+  return h;
+}
+// Sample heights along rays in every direction around a spot. Dish height is applied later.
+async function terrainProfile(lat, lon) {
+  const nRays = SECTORS * RAYS_PER_SECTOR, rays = [], need = new Map();
+  for (let r = 0; r < nRays; r++) {
+    const az = (r + 0.5) * 360 / nRays, pts = [];
+    for (let k = 0; k < TERRAIN_STEPS; k++) {
+      const d = TERRAIN_MIN_M * (TERRAIN_MAX_M / TERRAIN_MIN_M) ** (k / (TERRAIN_STEPS - 1));
+      const [la, lo] = destPoint(lat, lon, az, d);
+      pts.push({ d, la, lo, px: pixelOf(la, lo) });
+    }
+    rays.push({ az, pts });
+  }
+  const here = pixelOf(lat, lon);
+  const addTiles = ([x, y]) => {
+    for (const tx of [Math.floor((x - 1) / 256), Math.floor((x + 1) / 256)])
+      for (const ty of [Math.floor((y - 1) / 256), Math.floor((y + 1) / 256)]) need.set(tx + '/' + ty, [tx, ty]);
+  };
+  addTiles(here); rays.forEach(r => r.pts.forEach(p => addTiles(p.px)));
+  const tiles = new Map();
+  await Promise.all([...need].map(async ([k, [x, y]]) => tiles.set(k, await loadTile(x, y))));
+  const at = (x, y) => {
+    const tx = Math.floor(x / 256), ty = Math.floor(y / 256), t = tiles.get(tx + '/' + ty);
+    return t[(Math.floor(y) - ty * 256) * 256 + (Math.floor(x) - tx * 256)];
+  };
+  const sample = ([x, y]) => {
+    x -= 0.5; y -= 0.5;
+    const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+    return at(x0, y0) * (1 - fx) * (1 - fy) + at(x0 + 1, y0) * fx * (1 - fy) + at(x0, y0 + 1) * (1 - fx) * fy + at(x0 + 1, y0 + 1) * fx * fy;
+  };
+  rays.forEach(r => r.pts.forEach(p => { p.h = sample(p.px); }));
+  return { h0: sample(here), rays, tiles: need.size };
+}
+// Highest sky angle the land reaches in each wedge, with Earth's curvature, plus where that peak is.
+function terrainMask(prof, dishH) {
+  const m = new Array(SECTORS).fill(0), peaks = new Array(SECTORS).fill(null);
+  prof.rays.forEach((ray, r) => {
+    const s = Math.floor(r / RAYS_PER_SECTOR);
+    for (const p of ray.pts) {
+      const e = Math.atan2(p.h - prof.h0 - dishH - p.d * p.d / (2 * R_M), p.d) / DEG;
+      if (e > m[s]) { m[s] = e; peaks[s] = p; }
+    }
+  });
+  return { m, peaks };
+}
+
+// 0 = too low, 1 = blocked by obstruction, 2 = usable
+function classify(snap, j, mask) {
+  const e = snap.el[j];
+  if (e < MIN_EL) return 0;
+  return e < mask[sectorOf(snap.az[j])] ? 1 : 2;
+}
+const eyeVisible = (snap, j) => snap.lit[j] === 1 && snap.el[j] >= EYE_EL && snap.sunEl < DARK_SUN;
+
+function stats(snap, mask) {
+  let above25 = 0, usable = 0, blocked = 0, eye = 0;
+  for (let j = 0; j < snap.idx.length; j++) {
+    const c = classify(snap, j, mask);
+    if (c > 0) above25++;
+    if (c === 2) usable++;
+    if (c === 1) blocked++;
+    if (eyeVisible(snap, j)) eye++;
+  }
+  return { above: snap.idx.length, above25, usable, blocked, eye };
+}
+
+// Group naked-eye hits into passes and keep each pass's peak.
+function findPasses(steps, sats) {
+  const open = new Map(), passes = [];
+  steps.forEach((s, k) => {
+    for (let j = 0; j < s.idx.length; j++) {
+      if (!eyeVisible(s, j)) continue;
+      const i = s.idx[j];
+      let p = open.get(i);
+      if (!p || p.last !== k - 1) { p = { i, name: sats[i].name, peak: -1, t: null, az: 0, start: s.t, last: k }; passes.push(p); open.set(i, p); }
+      p.last = k;
+      if (s.el[j] > p.peak) { p.peak = s.el[j]; p.t = s.t; p.az = s.az[j]; }
+    }
+  });
+  return passes.sort((a, b) => a.t - b.t);
+}
+
+// Rank sightings: fresh launches (bright, travel in "trains") first, then the highest passes.
+function bestSightings(passes, sats, n = 6) {
+  const fresh = passes.filter(p => sats[p.i].climbing).sort((a, b) => a.t - b.t);
+  const trains = [];
+  for (const p of fresh) {
+    const tr = trains.find(t => Math.abs(t.t - p.t) <= 10 * 60e3 && Math.abs(((t.az - p.az + 540) % 360) - 180) <= 40);
+    if (tr) { tr.train++; if (p.peak > tr.peak) { tr.peak = p.peak; tr.az = p.az; tr.t = p.t; } }
+    else trains.push({ ...p, train: 1, fresh: true });
+  }
+  const rest = passes.filter(p => !sats[p.i].climbing && p.peak >= 30)
+    .sort((a, b) => b.peak - a.peak).map(p => ({ ...p, train: 1, fresh: false }));
+  return trains.sort((a, b) => b.train - a.train || b.peak - a.peak).concat(rest)
+    .slice(0, n).sort((a, b) => a.t - b.t);
+}
+
+const compass = az => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(az / 45) % 8];
+// CORE END
+
+// ---------- App ----------
+const $ = s => document.querySelector(s);
+const TLE_URL = 'https://celestrak.org/NORAD/elements/gp.php?GROUP=starlink&FORMAT=tle';
+// Backup: CelesTrak's supplemental feed, built from SpaceX's own published ephemerides.
+const SUP_URL = 'https://celestrak.org/NORAD/elements/supplemental/sup-gp.php?FILE=starlink&FORMAT=tle';
+// CelesTrak rate-limits per query, so the same fleet by name is a separate allowance.
+const NAME_URL = 'https://celestrak.org/NORAD/elements/gp.php?NAME=STARLINK&FORMAT=tle';
+const CACHE_KEY ='starlinkSky.tle.v1';
+const PRESETS = {
+  clear: new Array(SECTORS).fill(0),
+  // sectors are 30° wide starting at N (0 = 0-30°, 11 = 330-360°)
+  trees: [50, 35, 0, 0, 0, 0, 0, 0, 0, 0, 35, 50].flatMap(v => [v, v, v]),
+  city: [30, 40, 65, 65, 40, 30, 30, 40, 65, 65, 40, 30].flatMap(v => [v, v, v]),
+};
+const S = {
+  sats: [], lat: 40.4443, lon: -79.9532, obs: null, steps: [], live: true, cur: 0, liveSnap: null,
+  mask: PRESETS.clear.slice(), points: [], job: 0, fetchedAt: 0, src: '',
+  // the mask is the max of: hand-marked wedges, real objects, and the land itself
+  unit: 'ft', place: 'Pittsburgh, PA', dir: 'N', qType: 'tree', terrainNote: 'Checking the hills around here…',
+  manual: PRESETS.clear.slice(), objects: [], dishH: 2, terrainOn: true, prof: null, terrainJob: 0,
+  terrain: { m: PRESETS.clear.slice(), peaks: [] }, userMask: PRESETS.clear.slice(),
+};
+const fmtTime = d => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const ago = ts => { const m = Math.round((Date.now() - ts) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; };
+function setObs() { S.obs = { latitude: S.lat * DEG, longitude: S.lon * DEG, height: 0.3 }; }
+function currentSnap() { return S.live ? S.liveSnap : S.steps[S.cur]; }
+// lengths live in metres; only what is shown or typed is in the chosen unit
+const FT = 3.28084;
+const toDisp = m => S.unit === 'ft' ? Math.round(m * FT) : Math.round(m * 10) / 10;
+const fromDisp = v => S.unit === 'ft' ? v / FT : v;
+const fmtLen = m => toDisp(m) + ' ' + S.unit;
+const fmtLen2 = m => S.unit === 'ft' ? Math.round(m * FT) + ' ft (' + Math.round(m) + ' m)' : Math.round(m * 10) / 10 + ' m (' + Math.round(m * FT) + ' ft)';
+const fmtFar = km => S.unit === 'ft' ? Math.round(km * 0.621371) + ' mi' : Math.round(km) + ' km';
+const readLen = id => fromDisp(+$(id).value);
+const writeLen = (id, m) => { $(id).value = toDisp(m); };
+function maskFor(dishH) {
+  const ter = S.terrainOn && S.prof ? terrainMask(S.prof, dishH) : { m: PRESETS.clear.slice(), peaks: [] };
+  const obj = objectsMask(S.objects, dishH);
+  const user = S.manual.map((v, s) => Math.max(v, obj[s]));
+  return { ter, user, mask: user.map((v, s) => Math.max(v, ter.m[s])) };
+}
+function rebuildMask() {
+  const r = maskFor(S.dishH);
+  S.terrain = r.ter; S.userMask = r.user; S.mask = r.mask;
+}
+
+// ---- data ----
+async function loadData() {
+  let cached = null;
+  try { cached = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null'); } catch (e) {}
+  if (cached && Date.now() - cached.ts < 2 * 3600e3) return useText(cached.text, cached.ts, 'cached');
+  const grab = async url => {
+    const r = await fetch(url, { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const text = await r.text();
+    if (!/^1 /m.test(text)) throw new Error('not orbit data');
+    return text;
+  };
+  try {
+    let text, src = 'live';
+    try { text = await grab(TLE_URL); }
+    catch (e1) {
+      try { text = await grab(NAME_URL); }
+      catch (e2) { text = await grab(SUP_URL); src = 'live, SpaceX-supplied feed'; }
+    }
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), text })); } catch (e) {}
+    useText(text, Date.now(), src);
+  } catch (e) {
+    if (cached) return useText(cached.text, cached.ts, 'cached, older than 2 h');
+    const snapData = window.STARLINK_SNAPSHOT;
+    if (snapData && snapData.text) return useText(snapData.text, snapData.ts, 'saved snapshot');
+    $('#fallback').style.display = 'block';
+    $('#fbmsg').textContent = 'CelesTrak did not send data (' + e.message + '). It refuses repeat downloads from the same network for about 2 hours, so this usually means someone on your network fetched it recently. Download the file below in a new tab, then load it here. It stays on your computer.';
+    $('#fblink').href = TLE_URL;
+    $('#status').textContent = 'No orbit data yet';
+  }
+}
+function useText(text, ts, src) {
+  const sats = parseTLE(text);
+  if (!sats.length) { alertStatus('That file had no orbits in it.'); return; }
+  S.sats = sats; S.fetchedAt = ts; S.src = src;
+  $('#fallback').style.display = 'none';
+  updateStatus();
+  tick();
+  computeTimeline();
+}
+function updateStatus() {
+  $('#status').innerHTML = '<b>' + S.sats.length.toLocaleString() + '</b> Starlink satellites · CelesTrak, ' + S.src + ', fetched ' + ago(S.fetchedAt);
+}
+function alertStatus(msg) { $('#status').textContent = msg; }
+
+// ---- compute ----
+async function computeTimeline() {
+  if (!S.sats.length) return;
+  const job = ++S.job;
+  S.steps = [];
+  const t0 = Date.now();
+  const prog = $('#prog'); prog.style.display = 'block';
+  for (let k = 0; k < NSTEPS; k++) {
+    if (job !== S.job) return;
+    S.steps.push(snapshot(S.sats, new Date(t0 + k * STEP_MIN * 60e3), S.obs));
+    prog.firstElementChild.style.transform = 'scaleX(' + ((k + 1) / NSTEPS).toFixed(3) + ')';
+    if (k % 2 === 1) { renderChart(); await new Promise(r => setTimeout(r, 0)); }
+  }
+  prog.style.display = 'none';
+  renderAll();
+}
+function tick() {
+  if (!S.sats.length) return;
+  S.liveSnap = snapshot(S.sats, new Date(), S.obs);
+  if (S.live) { renderDome(); renderKpis(); renderGlobe(); }
+}
+
+// ---- render: sky dome ----
+function renderDome() {
+  const c = $('#dome'), snap = currentSnap();
+  const size = c.clientWidth, dpr = window.devicePixelRatio || 1;
+  if (c.width !== Math.round(size * dpr)) { c.width = Math.round(size * dpr); c.height = Math.round(size * dpr); }
+  const ctx = c.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, size, size);
+  const cx = size / 2, cy = size / 2, R = size / 2 - 24;
+  const rOf = el => (90 - el) / 90 * R;
+
+  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+  const night = snap && snap.sunEl < DARK_SUN;
+  g.addColorStop(0, night ? '#0c1730' : '#16305a');
+  g.addColorStop(1, night ? '#070d1a' : '#0e1e3a');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 2 * Math.PI); ctx.fill();
+
+  // obstruction wedges (horizon up to the marked elevation)
+  const w = 2 * Math.PI / SECTORS;
+  for (const [layer, fill, edge] of [[S.terrain.m, 'rgba(192,138,74,0.32)', 'rgba(222,170,110,0.9)'], [S.userMask, 'rgba(255,107,107,0.16)', 'rgba(255,107,107,0.6)']]) {
+    for (let s = 0; s < SECTORS; s++) {
+      const m = Math.min(90, layer[s]); if (m < 0.5) continue;
+      const a0 = s * w - Math.PI / 2, a1 = a0 + w;
+      ctx.beginPath(); ctx.arc(cx, cy, R, a0, a1); ctx.arc(cx, cy, rOf(m), a1, a0, true); ctx.closePath();
+      ctx.fillStyle = fill; ctx.fill();
+      ctx.beginPath(); ctx.arc(cx, cy, rOf(m), a0, a1);
+      ctx.strokeStyle = edge; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+  }
+
+  // rings + cross
+  ctx.strokeStyle = '#2a3a55'; ctx.lineWidth = 1;
+  [0, 60].forEach(e => { ctx.beginPath(); ctx.arc(cx, cy, rOf(e), 0, 2 * Math.PI); ctx.stroke(); });
+  ctx.setLineDash([4, 4]); ctx.strokeStyle = '#4d6488';
+  ctx.beginPath(); ctx.arc(cx, cy, rOf(MIN_EL), 0, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]);
+  ctx.strokeStyle = '#1e2b42';
+  ctx.beginPath(); ctx.moveTo(cx - R, cy); ctx.lineTo(cx + R, cy); ctx.moveTo(cx, cy - R); ctx.lineTo(cx, cy + R); ctx.stroke();
+  ctx.fillStyle = '#8b98ae'; ctx.font = '600 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('N', cx, cy - R - 12); ctx.fillText('S', cx, cy + R + 12); ctx.fillText('E', cx + R + 12, cy); ctx.fillText('W', cx - R - 12, cy);
+  ctx.font = '11px system-ui, sans-serif'; ctx.fillStyle = '#5d7091';
+  ctx.fillText('25°', cx + 4 + rOf(MIN_EL) * Math.sin(Math.PI / 4), cy - rOf(MIN_EL) * Math.cos(Math.PI / 4) - 8);
+
+  // satellites
+  S.points = [];
+  if (!snap) return;
+  const order = [0, 1, 2]; // draw low first so usable sit on top
+  for (const want of order) {
+    for (let j = 0; j < snap.idx.length; j++) {
+      const c2 = classify(snap, j, S.mask);
+      if (c2 !== want) continue;
+      const r = rOf(snap.el[j]), a = snap.az[j] * DEG;
+      const x = cx + r * Math.sin(a), y = cy - r * Math.cos(a);
+      const eye = eyeVisible(snap, j);
+      ctx.fillStyle = eye ? '#f5b041' : c2 === 2 ? '#5ab0ff' : c2 === 1 ? '#6b7488' : '#3d4a60';
+      ctx.beginPath(); ctx.arc(x, y, c2 === 0 ? 1.8 : 3, 0, 2 * Math.PI); ctx.fill();
+      S.points.push([x, y, j, c2, eye]);
+    }
+  }
+}
+
+// ---- render: KPIs, verdict, passes ----
+function timelineStats() {
+  if (S.steps.length < NSTEPS) return null;
+  let tot25 = 0, totUse = 0, min = Infinity, minAt = null;
+  for (const s of S.steps) {
+    const st = stats(s, S.mask);
+    tot25 += st.above25; totUse += st.usable;
+    if (st.usable < min) { min = st.usable; minAt = s.t; }
+  }
+  return { lost: tot25 ? 1 - totUse / tot25 : 0, min, minAt };
+}
+function lostFor(mask) {
+  let tot25 = 0, totUse = 0;
+  for (const s of S.steps) { const st = stats(s, mask); tot25 += st.above25; totUse += st.usable; }
+  return tot25 ? 1 - totUse / tot25 : 0;
+}
+const GRADES = [[2, 'Great', 'great'], [5, 'Good', 'good'], [10, 'Fair', 'fair'], [Infinity, 'Poor', 'poor']];
+const SENTENCES = {
+  great: 'Almost nothing blocks the sky your dish needs.',
+  good: 'A small slice of the sky your dish needs is blocked. You will rarely notice it.',
+  fair: 'Part of the sky your dish needs is blocked, so short interruptions are possible.',
+  poor: 'A big part of the sky your dish needs is blocked, so interruptions are likely.',
+};
+const DIR_NAMES = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+const pct = l => Math.round(l * 100) + '%';
+function mountPhrase(h) {
+  return h <= 3.5 ? 'on a short pole' : h <= 6 ? 'on the roof' : h <= 10 ? 'on a two-story roof or a tall pole' : 'on a tall mast';
+}
+// Lowest dish height that gets within a point of the best achievable, if it is a real improvement.
+function bestFix(lostNow) {
+  const tries = [3, 5, 8, 12, 15].filter(h => h > S.dishH + 0.5).map(h => ({ h, l: lostFor(maskFor(h).mask) }));
+  if (!tries.length) return null;
+  const minL = Math.min(...tries.map(t => t.l));
+  const pick = tries.find(t => t.l <= minL + 0.01);
+  return lostNow - pick.l >= 0.02 && pick.l <= lostNow * 0.8 ? pick : null;
+}
+// Which compass direction holds most of the blocked dish sky, and whether the land is the cause.
+function blockedDirection() {
+  const n = new Array(8).fill(0), ter = new Array(8).fill(0);
+  for (const st of S.steps) {
+    for (let j = 0; j < st.idx.length; j++) {
+      if (classify(st, j, S.mask) !== 1) continue;
+      const d = Math.round(st.az[j] / 45) % 8, sec = sectorOf(st.az[j]);
+      n[d]++; if (S.terrain.m[sec] >= S.userMask[sec]) ter[d]++;
+    }
+  }
+  const d = n.indexOf(Math.max(...n));
+  return { name: DIR_NAMES[d], hills: ter[d] > n[d] / 2, any: n[d] > 0 };
+}
+function renderResult() {
+  $('#rTitle').textContent = 'Your result for ' + S.place;
+  const ts = timelineStats();
+  if (!ts) { $('#rPct').textContent = '…'; $('#rGrade').textContent = 'Checking'; $('#rGrade').className = 'grade'; return; }
+  const p = ts.lost * 100, [, label, cls] = GRADES.find(g => p < g[0]);
+  $('#rPct').textContent = pct(ts.lost);
+  $('#rGrade').textContent = label; $('#rGrade').className = 'grade ' + cls;
+  $('#rSentence').textContent = SENTENCES[cls] + (S.prof || !S.terrainOn ? '' : ' Hills are still being checked.');
+  const fixEl = $('#rFix');
+  let fix = '';
+  if (p >= 2) {
+    const f = bestFix(ts.lost);
+    if (f) fix = 'Mount it about ' + fmtLen2(f.h) + ' up, ' + mountPhrase(f.h) + ', and sky lost drops to ' + pct(f.l) + '.';
+    else {
+      const bd = blockedDirection();
+      if (bd.any) fix = 'Raising the dish will not help much here. Most of your blocked sky is to the ' + bd.name +
+        (bd.hills ? ', where the hills are' : '') + ', so look for a spot with a clearer view that way.';
+    }
+  } else fix = 'No changes needed. Point it at open sky and you are set.';
+  fixEl.hidden = !fix;
+  fixEl.innerHTML = fix ? '<span class="k">Best fix</span>' + esc(fix) : '';
+  $('#rMin').textContent = ts.min === 0
+    ? 'At ' + fmtTime(ts.minAt) + ' no satellite has a clear line to your dish.'
+    : 'Even at the weakest moment (' + fmtTime(ts.minAt) + ') your dish still has ' + ts.min + ' clear satellites to pick from.';
+  $('#miniResult').innerHTML = '<span class="grade ' + cls + '">' + label + '</span>' + pct(ts.lost) + ' of the sky your dish needs is blocked at ' + esc(S.place) + '.';
+}
+function renderObstructions() {
+  const ul = $('#objList');
+  ul.innerHTML = S.objects.map((o, i) => {
+    const { el, half } = objectWedge(o, S.dishH);
+    return '<li><span>' + esc(o.label) + ' · ' + fmtLen(o.h) + ' tall, ' + fmtLen(o.d) + ' to the ' + o.dir + ', ' + fmtLen(o.w) + ' wide</span>' +
+      '<span class="n">' + (el > 0 ? 'hides sky up to ' + Math.round(el) + '° across ' + Math.round(half * 2) + '° ' : 'below your dish ') +
+      '<button data-rm="' + i + '" aria-label="Remove ' + esc(o.label) + '">×</button></span></li>';
+  }).join('');
+  const cmp = $('#cmp');
+  const anything = S.objects.length || S.terrain.m.some(v => v >= MIN_EL) || S.manual.some(Boolean);
+  if (S.steps.length < NSTEPS || !anything) { cmp.textContent = ''; return; }
+  const hs = [...new Set([2, 5, 10, S.dishH])].sort((a, b) => a - b);
+  cmp.innerHTML = 'Sky lost over the next 6 h with the dish at: ' + hs.map(h => {
+    const t = fmtLen(h) + ': ' + pct(lostFor(maskFor(h).mask));
+    return h === S.dishH ? '<b>' + t + '</b>' : t;
+  }).join(' · ');
+}
+function renderTerrainMsg(state) {
+  if (state !== undefined) S.terrainNote = state;
+  const el = $('#terrainMsg');
+  if (!S.terrainOn) { el.textContent = 'Hills are switched off.'; return; }
+  if (S.terrainNote) { el.textContent = S.terrainNote; return; }
+  if (!S.prof || S.steps.length < NSTEPS) { el.textContent = 'Checking the hills around here…'; return; }
+  el.textContent = 'Hills here block ' + pct(lostFor(S.terrain.m)) + ' of your sky (checked automatically).';
+}
+function renderKpis() {
+  const snap = currentSnap(); if (!snap) return;
+  const st = stats(snap, S.mask);
+  const label = S.live ? 'Right now' : 'At ' + fmtTime(snap.t);
+  $('#kpiTitle').textContent = label;
+  $('#domeTitle').textContent = S.live ? 'Your sky right now' : 'Your sky at ' + fmtTime(snap.t);
+  $('#kAbove').textContent = st.above;
+  $('#kUsable').textContent = st.usable;
+  const ts = timelineStats();
+  const anyMask = S.mask.some(Boolean);
+  if (!ts) { $('#kLost').textContent = '…'; $('#kMin').textContent = '…'; return; }
+  $('#kLost').textContent = Math.round(ts.lost * 100) + '%';
+  $('#kLostS').textContent = anyMask ? st.blocked + ' blocked at this moment' : 'add trees or buildings in step 2';
+  $('#kMin').textContent = ts.min;
+  $('#kMinS').textContent = 'usable satellites at ' + fmtTime(ts.minAt);
+}
+function renderPasses() {
+  const ul = $('#passes');
+  if (S.steps.length < NSTEPS) return;
+  const all = findPasses(S.steps, S.sats);
+  const passes = bestSightings(all, S.sats);
+  if (!passes.length) {
+    const dark = S.steps.some(s => s.sunEl < DARK_SUN);
+    ul.innerHTML = '<li><span class="n">' + (dark ? 'Nothing sunlit passes high enough while it is dark here.' : 'The sky is not dark here in the next 6 hours.') + '</span></li>';
+    return;
+  }
+  ul.innerHTML = '<li><span class="n">' + all.length.toLocaleString() + ' sunlit passes cross your dark sky. Most are too faint to see (around magnitude 5 to 7), so these are the best bets.</span></li>' +
+    passes.map(p =>
+      '<li><span><b>' + fmtTime(p.t) + '</b> · ' + (p.train > 1 ? 'Starlink train, ' + p.train + ' satellites' : esc(p.name)) +
+      (p.fresh ? ' <span style="color:var(--eye)">fresh launch</span>' : '') +
+      '</span><span class="n">up to ' + Math.round(p.peak) + '° · look ' + compass(p.az) + '</span></li>'
+    ).join('');
+}
+const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---- render: timeline chart ----
+function renderChart() {
+  const W = 1000, H = 200, padL = 40, padB = 28, padT = 8, ph = H - padB - padT;
+  const steps = S.steps;
+  const sts = steps.map(s => stats(s, S.mask));
+  const max = Math.max(10, ...sts.map(s => s.above25));
+  const bw = (W - padL) / NSTEPS;
+  let h = '';
+  const tick = Math.max(5, Math.ceil(max / 4 / 5) * 5);
+  for (let v = 0; v <= max; v += tick) {
+    const y = padT + ph - v / max * ph;
+    h += '<line class="grid" x1="' + padL + '" x2="' + W + '" y1="' + y + '" y2="' + y + '"/><text class="axis" x="' + (padL - 6) + '" y="' + (y + 6) + '" text-anchor="end">' + v + '</text>';
+  }
+  sts.forEach((st, i) => {
+    const x = padL + i * bw + 1, w = Math.max(1, bw - 2);
+    const gh = st.above25 / max * ph, uh = st.usable / max * ph;
+    const cls = st.usable === 0 ? 'gap' : st.usable < 5 ? 'thin' : 'ok';
+    h += '<rect class="ghost" x="' + x + '" y="' + (padT + ph - gh) + '" width="' + w + '" height="' + gh + '"/>';
+    h += '<rect class="' + cls + '" x="' + x + '" y="' + (padT + ph - Math.max(uh, st.usable === 0 ? 3 : 0)) + '" width="' + w + '" height="' + Math.max(uh, st.usable === 0 ? 3 : 0) + '"/>';
+    if (i % 12 === 0) h += '<text class="axis" x="' + (x + w / 2) + '" y="' + (H - 6) + '" text-anchor="middle">' + fmtTime(steps[i].t) + '</text>';
+  });
+  if (!S.live && steps[S.cur]) {
+    const x = padL + S.cur * bw;
+    h += '<rect class="sel" x="' + (x + 0.5) + '" y="' + padT + '" width="' + (bw - 1) + '" height="' + ph + '"/>';
+  }
+  for (let i = 0; i < steps.length; i++) h += '<rect class="hit" data-i="' + i + '" x="' + (padL + i * bw) + '" y="0" width="' + bw + '" height="' + H + '"/>';
+  $('#chart').innerHTML = h;
+}
+
+function renderAll() { renderDome(); renderKpis(); renderChart(); renderPasses(); syncControls(); renderGlobe(); renderObstructions(); renderTerrainMsg(); renderResult(); }
+function syncControls() {
+  $('#now').classList.toggle('on', S.live);
+  $('#slider').value = S.live ? 0 : S.cur;
+  $('#tlLabel').textContent = S.live ? 'Live' : 'Showing ' + fmtTime(S.steps[S.cur].t);
+}
+function selectStep(i) {
+  if (!S.steps[i]) return;
+  S.live = false; S.cur = i; renderAll();
+}
+
+// ---- interactions ----
+let lastPointer = 'mouse', tipTimer;
+$('#dome').addEventListener('pointerdown', e => { lastPointer = e.pointerType || 'mouse'; });
+function nearestDomePoint(mx, my, r2) {
+  let best = null, bd = r2;
+  for (const p of S.points) { const d = (p[0] - mx) ** 2 + (p[1] - my) ** 2; if (d < bd) { bd = d; best = p; } }
+  return best;
+}
+function showDomeTip(best, width) {
+  const tip = $('#tip'), snap = currentSnap();
+  if (!best || !snap) { tip.style.display = 'none'; return; }
+  const j = best[2];
+  const sat = S.sats[snap.idx[j]];
+  const what = (best[4] ? 'sunlit, may be visible · ' : '') + (sat.climbing ? 'fresh launch, still climbing · ' : '') +
+    ['too low for a dish', 'blocked', 'usable by a dish'][best[3]];
+  tip.innerHTML = '<b>' + esc(sat.name) + '</b><br>' + Math.round(snap.el[j]) + '° up, ' + compass(snap.az[j]) + '<br><span style="color:var(--muted)">' + what + '</span>';
+  tip.style.display = 'block';
+  tip.style.left = Math.max(0, Math.min(width - 190, best[0] + 12)) + 'px';
+  tip.style.top = (best[1] + 12) + 'px';
+}
+$('#dome').addEventListener('click', e => {
+  const c = e.currentTarget, rect = c.getBoundingClientRect();
+  const size = rect.width, R = size / 2 - 24;
+  // on touch there is no hover, so a tap near a dot shows its label instead of marking the sky
+  if (lastPointer !== 'mouse') {
+    const hit = nearestDomePoint(e.clientX - rect.left, e.clientY - rect.top, 196);
+    if (hit) {
+      showDomeTip(hit, rect.width);
+      clearTimeout(tipTimer); tipTimer = setTimeout(() => { $('#tip').style.display = 'none'; }, 3500);
+      return;
+    }
+  }
+  const dx = e.clientX - rect.left - size / 2, dy = e.clientY - rect.top - size / 2;
+  const r = Math.hypot(dx, dy); if (r > R) return;
+  let az = Math.atan2(dx, -dy) / DEG; az = (az + 360) % 360;
+  const el = 90 * (1 - r / R);
+  const level = Math.min(90, Math.max(5, Math.round(el / 5) * 5));
+  // a click marks the 30° wedge it lands in
+  const s0 = Math.floor(az / 30) * 3;
+  const off = S.manual[s0] && Math.abs(S.manual[s0] - level) <= 10;
+  for (let k = 0; k < 3; k++) S.manual[s0 + k] = off ? 0 : level;
+  rebuildMask();
+  setPresetButton(null);
+  renderAll();
+});
+$('#dome').addEventListener('mousemove', e => {
+  if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return;
+  const rect = e.currentTarget.getBoundingClientRect();
+  showDomeTip(nearestDomePoint(e.clientX - rect.left, e.clientY - rect.top, 100), rect.width);
+});
+$('#dome').addEventListener('mouseleave', () => { $('#tip').style.display = 'none'; });
+
+function setPresetButton(id) { ['pClear', 'pTrees', 'pCity'].forEach(b => $('#' + b).classList.toggle('on', b === id)); }
+$('#pClear').onclick = () => { S.manual = PRESETS.clear.slice(); S.objects = []; rebuildMask(); setPresetButton('pClear'); renderAll(); };
+$('#pTrees').onclick = () => { S.manual = PRESETS.trees.slice(); rebuildMask(); setPresetButton('pTrees'); renderAll(); };
+$('#pCity').onclick = () => { S.manual = PRESETS.city.slice(); rebuildMask(); setPresetButton('pCity'); renderAll(); };
+
+// typical sizes in metres: tree ~50 ft tall, house ~25 ft, tall building ~100 ft
+const QUICK = {
+  tree: { label: 'Tree', h: 15, d: 7.5, w: 6 },
+  house: { label: 'House', h: 7.5, d: 9, w: 12 },
+  tall: { label: 'Tall building', h: 30, d: 18, w: 30 },
+};
+function pickQuick(q) {
+  S.qType = q;
+  $('#qType').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.q === q));
+  writeLen('#oH', QUICK[q].h); writeLen('#oD', QUICK[q].d); writeLen('#oW', QUICK[q].w);
+}
+$('#qType').addEventListener('click', e => { const q = e.target.dataset && e.target.dataset.q; if (q) pickQuick(q); });
+$('#oDir').addEventListener('click', e => {
+  const d = e.target.dataset && e.target.dataset.d; if (!d) return;
+  S.dir = d; $('#oDir').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.d === d));
+});
+$('#oAdd').onclick = () => {
+  const h = readLen('#oH'), d = readLen('#oD'), w = readLen('#oW');
+  if (!(h > 0 && d > 0 && w > 0)) return alertStatus('Height, distance and width need to be above zero.');
+  S.objects.push({ label: QUICK[S.qType].label, h, d, w, dir: S.dir, az: COMPASS8[S.dir] });
+  rebuildMask(); renderAll();
+};
+function setUnit(u) {
+  const form = { h: readLen('#oH'), d: readLen('#oD'), w: readLen('#oW') };
+  S.unit = u;
+  document.querySelectorAll('.units button').forEach(b => b.classList.toggle('on', b.dataset.u === u));
+  document.querySelectorAll('.u').forEach(el => { el.textContent = u; });
+  $('#dishH').step = u === 'ft' ? 1 : 0.5;
+  writeLen('#dishH', S.dishH); writeLen('#oH', form.h); writeLen('#oD', form.d); writeLen('#oW', form.w);
+  renderAll();
+}
+document.querySelectorAll('.units button').forEach(b => { b.onclick = () => setUnit(b.dataset.u); });
+$('#objList').addEventListener('click', e => {
+  const i = e.target.getAttribute && e.target.getAttribute('data-rm');
+  if (i === null) return;
+  S.objects.splice(+i, 1); rebuildMask(); renderAll();
+});
+$('#dishH').addEventListener('input', e => {
+  const h = fromDisp(+e.target.value); if (!(h >= 0 && h <= 200)) return;
+  S.dishH = h; rebuildMask(); renderAll(); placeObserver(false);
+});
+$('#terrainOn').onchange = e => { S.terrainOn = e.target.checked; rebuildMask(); renderTerrainMsg(); renderAll(); };
+
+async function loadTerrain() {
+  const job = ++S.terrainJob;
+  S.prof = null; rebuildMask(); renderTerrainMsg('Checking the hills around here…');
+  try {
+    const prof = await terrainProfile(S.lat, S.lon);
+    if (job !== S.terrainJob) return;
+    S.prof = prof; rebuildMask(); renderTerrainMsg(null); renderAll(); placeObserver(false);
+  } catch (e) {
+    if (job === S.terrainJob) renderTerrainMsg('Could not load hill data (' + e.message + '), so hills are not included.');
+  }
+}
+
+$('#slider').max = NSTEPS - 1;
+$('#slider').addEventListener('input', e => selectStep(+e.target.value));
+$('#chart').addEventListener('click', e => { const i = e.target.getAttribute && e.target.getAttribute('data-i'); if (i !== null) selectStep(+i); });
+$('#now').onclick = () => { S.live = true; tick(); renderAll(); };
+
+// view: 'space' flies out to see the satellites, 'ground' flies in to see the land, null leaves the camera
+function setLocation(lat, lon, view = 'space', place) {
+  if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
+  S.place = place || lat.toFixed(3) + ', ' + lon.toFixed(3); $('#placeName').textContent = S.place;
+  S.lat = lat; S.lon = lon; $('#lat').value = lat.toFixed(4); $('#lon').value = lon.toFixed(4);
+  setObs(); S.live = true; tick(); computeTimeline(); loadTerrain(); placeObserver(view);
+}
+let locTimer;
+['#lat', '#lon'].forEach(id => $(id).addEventListener('input', () => {
+  clearTimeout(locTimer); locTimer = setTimeout(() => setLocation(+$('#lat').value, +$('#lon').value, 'space'), 600);
+}));
+$('#pgh').onclick = () => setLocation(40.4443, -79.9532, 'space', 'Pittsburgh, PA');
+$('#pYos').onclick = () => setLocation(37.7459, -119.5936, 'ground', 'Yosemite Valley, CA');
+$('#pOuray').onclick = () => setLocation(38.0228, -107.6714, 'ground', 'Ouray, CO');
+
+// Place search: Photon first, Open-Meteo if Photon fails or finds nothing. Neither needs a key.
+async function geocode(q) {
+  try {
+    const r = await fetch('https://photon.komoot.io/api/?limit=5&q=' + encodeURIComponent(q));
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const out = (await r.json()).features.map(f => {
+      const p = f.properties;
+      return { name: p.name || p.city || q, sub: [p.city !== p.name ? p.city : null, p.state, p.country].filter(Boolean).join(', '),
+        region: p.state || p.country, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] };
+    });
+    if (out.length) return out;
+  } catch (e) { /* fall through to Open-Meteo */ }
+  const r = await fetch('https://geocoding-api.open-meteo.com/v1/search?count=5&name=' + encodeURIComponent(q));
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return ((await r.json()).results || []).map(p => ({ name: p.name, sub: [p.admin1, p.country].filter(Boolean).join(', '),
+    region: p.admin1 || p.country, lat: p.latitude, lon: p.longitude }));
+}
+let found = [];
+$('#sForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const q = $('#sQ').value.trim(), ul = $('#sResults');
+  if (!q) return;
+  ul.innerHTML = '<li class="hint">Searching…</li>';
+  try {
+    const seen = new Set();
+    found = (await geocode(q)).filter(f => !seen.has(f.name + f.sub) && seen.add(f.name + f.sub)).slice(0, 5);
+    ul.innerHTML = found.length
+      ? found.map((f, i) => '<li><button type="button" data-i="' + i + '">' + esc(f.name) + '<span class="n">' + esc(f.sub) + '</span></button></li>').join('')
+      : '<li class="hint">No places found. Try a nearby town, or enter coordinates.</li>';
+  } catch (err) {
+    ul.innerHTML = '<li class="hint">Search is not reachable right now. Try a chip below or enter coordinates.</li>';
+  }
+});
+$('#sResults').addEventListener('click', e => {
+  const btn = e.target.closest('button'); if (!btn) return;
+  const f = found[+btn.dataset.i];
+  $('#sResults').innerHTML = '';
+  setLocation(f.lat, f.lon, 'ground', f.name + (f.region && f.region !== f.name ? ', ' + f.region : ''));
+});
+$('#geo').onclick = () => {
+  if (!navigator.geolocation) return alertStatus('This browser has no location access.');
+  $('#geo').textContent = 'Finding you…';
+  navigator.geolocation.getCurrentPosition(
+    p => { $('#geo').textContent = 'Use my location'; setLocation(p.coords.latitude, p.coords.longitude, 'space', 'Your location'); },
+    () => { $('#geo').textContent = 'Use my location'; alertStatus('Location was blocked. Search for a place instead.'); },
+    { timeout: 10000 }
+  );
+};
+$('#file').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const text = await f.text();
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), text })); } catch (err) {}
+  useText(text, Date.now(), 'from file');
+});
+window.addEventListener('resize', () => renderDome());
+
+// ---- render: Earth globe (CesiumJS + Esri satellite imagery, no account needed) ----
+const G = { viewer: null, pts: null, lines: null, me: null, ring: null, n: 0 };
+function initGlobe() {
+  if (typeof Cesium === 'undefined') { $('#globemsg').textContent = 'Could not load the globe library. Check your connection and reload.'; return; }
+  try {
+    const esri = new Cesium.UrlTemplateImageryProvider({
+      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      maximumLevel: 19, credit: 'Imagery: Esri, Maxar, Earthstar Geographics',
+    });
+    const v = new Cesium.Viewer('globe', {
+      baseLayer: new Cesium.ImageryLayer(esri), baseLayerPicker: false, geocoder: false, homeButton: false,
+      sceneModePicker: false, navigationHelpButton: false, animation: false, timeline: false,
+      fullscreenButton: false, infoBox: false, selectionIndicator: false, requestRenderMode: true,
+      terrain: new Cesium.Terrain(Cesium.ArcGISTiledElevationTerrainProvider.fromUrl(
+        'https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer')),
+    });
+    v.imageryLayers.addImageryProvider(new Cesium.UrlTemplateImageryProvider({
+      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+      maximumLevel: 19, credit: 'Labels: Esri',
+    }));
+    v.scene.globe.enableLighting = true;
+    v.clock.shouldAnimate = false;
+    G.viewer = v;
+    G.pts = v.scene.primitives.add(new Cesium.PointPrimitiveCollection());
+    G.lines = v.scene.primitives.add(new Cesium.PolylineCollection());
+    const green = Cesium.Color.fromCssColorString('#4cc38a');
+    G.me = v.entities.add({ position: Cesium.Cartesian3.ZERO, point: { pixelSize: 11, color: green, outlineColor: Cesium.Color.WHITE, outlineWidth: 2, disableDepthTestDistance: Number.POSITIVE_INFINITY } });
+    G.ridge = v.entities.add({ show: false, polyline: { positions: [], width: 3, material: Cesium.Color.fromCssColorString('#dea86e'), arcType: Cesium.ArcType.NONE } });
+    G.ring = v.entities.add({ position: Cesium.Cartesian3.ZERO, ellipse: {
+      semiMajorAxis: 1, semiMinorAxis: 1, height: 550e3, fill: true,
+      material: green.withAlpha(0.1), outline: true, outlineColor: green.withAlpha(0.85),
+    } });
+    const h = new Cesium.ScreenSpaceEventHandler(v.scene.canvas);
+    const showTip = (pos, hit) => {
+      const tip = $('#gtip');
+      if (!hit || typeof hit.id !== 'number') { tip.style.display = 'none'; return false; }
+      const sat = S.sats[hit.id];
+      tip.innerHTML = '<b>' + esc(sat.name) + '</b><br>about ' + fmtFar(sat.alt) + ' up' + (sat.climbing ? '<br><span style="color:var(--eye)">fresh launch, still climbing</span>' : '');
+      tip.style.display = 'block';
+      tip.style.left = Math.max(0, Math.min(v.scene.canvas.clientWidth - 190, pos.x + 12)) + 'px';
+      tip.style.top = (pos.y + 12) + 'px';
+      return true;
+    };
+    h.setInputAction(m => showTip(m.endPosition, v.scene.pick(m.endPosition)), Cesium.ScreenSpaceEventType.MOUSE_MOVE);
+    h.setInputAction(c => {
+      // a tap on a satellite shows its label (touch has no hover); a tap on the ground checks that spot
+      if (showTip(c.position, v.scene.pick(c.position))) {
+        clearTimeout(G.tipTimer); G.tipTimer = setTimeout(() => { $('#gtip').style.display = 'none'; }, 3500);
+        return;
+      }
+      const hit = v.scene.globe.pick(v.camera.getPickRay(c.position), v.scene) || v.camera.pickEllipsoid(c.position);
+      if (!hit) return;
+      const g = Cesium.Cartographic.fromCartesian(hit);
+      setLocation(g.latitude / DEG, g.longitude / DEG, null, 'Spot picked on the globe');
+    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+    $('#globemsg').style.display = 'none';
+    placeObserver('space-now');
+  } catch (e) {
+    $('#globemsg').textContent = 'The 3D globe needs WebGL, which this browser has turned off.';
+  }
+}
+// Ground radius of the 25° cone at Starlink height (~550 km): central angle = acos(Re·cos(el)/(Re+h)) − el.
+function dishFootprintKm(h = 550) {
+  const e = MIN_EL * DEG;
+  return R_E * (Math.acos(R_E * Math.cos(e) / (R_E + h)) - e);
+}
+const dishPos = () => Cesium.Cartesian3.fromDegrees(S.lon, S.lat, (S.prof ? S.prof.h0 : 0) + S.dishH);
+function placeObserver(view) {
+  if (!G.viewer) return;
+  const p = dishPos();
+  G.me.position = p; G.ring.position = p;
+  const r = dishFootprintKm() * 1000;
+  G.ring.ellipse.semiMajorAxis = r; G.ring.ellipse.semiMinorAxis = r;
+  // the skyline the land draws around you, at the peak point in each 10° wedge
+  const pk = S.terrain.peaks;
+  const showRidge = S.terrainOn && pk.length === SECTORS && pk.every(Boolean) && Math.max(...S.terrain.m) >= 3;
+  G.ridge.show = showRidge;
+  if (showRidge) G.ridge.polyline.positions = pk.concat(pk[0]).map(q => Cesium.Cartesian3.fromDegrees(q.lo, q.la, q.h + 15));
+  if (view === 'space' || view === 'space-now') zoomToMe(view === 'space');
+  else if (view === 'ground') zoomGround();
+  G.viewer.scene.requestRender();
+}
+function setCamButton(id) { ['gMe', 'gGround', 'gFleet'].forEach(b => $('#' + b).classList.toggle('on', b === id)); }
+function zoomGround() {
+  if (!G.viewer) return;
+  // stand 9 km south of the spot, a few km up, looking north at the land around it
+  const [la, lo] = destPoint(S.lat, S.lon, 180, 9000);
+  G.viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(lo, la, (S.prof ? S.prof.h0 : 0) + 3500),
+    orientation: { heading: 0, pitch: -18 * DEG, roll: 0 }, duration: 2 });
+  setCamButton('gGround');
+}
+function zoomToMe(fly = true) {
+  if (!G.viewer) return;
+  const dest = { destination: Cesium.Cartesian3.fromDegrees(S.lon, S.lat - 16, 2000e3),
+    orientation: { heading: 0, pitch: -42 * DEG, roll: 0 } };
+  fly ? G.viewer.camera.flyTo({ ...dest, duration: 1.6 }) : G.viewer.camera.setView(dest);
+  setCamButton('gMe');
+}
+function zoomFleet() {
+  if (!G.viewer) return;
+  G.viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(S.lon, S.lat, 22000e3), duration: 1.6 });
+  setCamButton('gFleet');
+}
+function renderGlobe() {
+  const snap = currentSnap();
+  if (!G.viewer || !snap || !S.sats.length) return;
+  const date = snap.t, gmst = satellite.gstime(date);
+  G.viewer.clock.currentTime = Cesium.JulianDate.fromDate(date);
+  $('#earthTitle').textContent = S.live ? 'Starlink over Earth right now' : 'Starlink over Earth at ' + fmtTime(date);
+  // how each satellite looks from here: 0 rest of fleet, 1 over the horizon, 2 usable
+  const cls = new Uint8Array(S.sats.length);
+  for (let j = 0; j < snap.idx.length; j++) cls[snap.idx[j]] = classify(snap, j, S.mask) === 2 ? 2 : 1;
+  if (G.n !== S.sats.length) {
+    G.pts.removeAll();
+    for (let i = 0; i < S.sats.length; i++) G.pts.add({ id: i, position: Cesium.Cartesian3.ZERO, show: false });
+    G.n = S.sats.length;
+  }
+  const cFleet = Cesium.Color.fromCssColorString('#c9d4e6').withAlpha(0.55);
+  const cOver = Cesium.Color.fromCssColorString('#8b98ae');
+  const cUse = Cesium.Color.fromCssColorString('#5ab0ff');
+  const lineMat = Cesium.Material.fromType('Color', { color: cUse.withAlpha(0.6) });
+  const me = dishPos();
+  G.lines.removeAll();
+  for (let i = 0; i < S.sats.length; i++) {
+    const pt = G.pts.get(i);
+    const pv = satellite.propagate(S.sats[i].rec, date);
+    const p = pv && pv.position;
+    if (!p || !isFinite(p.x)) { pt.show = false; continue; }
+    const f = satellite.eciToEcf(p, gmst);
+    pt.position = new Cesium.Cartesian3(f.x * 1000, f.y * 1000, f.z * 1000);
+    pt.show = true;
+    const c = cls[i];
+    pt.color = c === 2 ? cUse : c === 1 ? cOver : cFleet;
+    pt.pixelSize = c === 2 ? 7 : c === 1 ? 4 : 2;
+    if (c === 2) G.lines.add({ positions: [me, pt.position], width: 1, material: lineMat });
+  }
+  G.viewer.scene.requestRender();
+}
+$('#gMe').onclick = () => zoomToMe(true);
+$('#gFleet').onclick = zoomFleet;
+$('#gGround').onclick = zoomGround;
+
+// ---- boot ----
+$('#lat').value = S.lat.toFixed(4); $('#lon').value = S.lon.toFixed(4);
+writeLen('#dishH', S.dishH); pickQuick('tree');
+setObs();
+renderDome();
+initGlobe();
+// Cesium's workers cannot load their scripts from a file:// page, so the Earth never draws there.
+if (location.protocol === 'file:') $('#filenote').hidden = false;
+if (typeof satellite === 'undefined') {
+  alertStatus('Could not load the orbit math library (satellite.js). Check your connection and reload.');
+} else {
+  loadData();
+  loadTerrain();
+  setInterval(tick, 3000);
+  setInterval(() => { if (S.sats.length) updateStatus(); }, 60000);
+  // re-anchor the 6-hour window every 30 min so "next 6 hours" stays true
+  setInterval(() => { if (S.sats.length && S.live) computeTimeline(); }, 30 * 60000);
+}
+</script>
+</body>
+</html>
