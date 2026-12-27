@@ -44,7 +44,7 @@ Serve the repository from its root. The app is a static page with no build step 
 python3 -m http.server 8765
 ```
 
-Open [http://127.0.0.1:8765](http://127.0.0.1:8765). On macOS, you can also double-click `Open Starlink Sky Check.command`.
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765).
 
 ## Built with
 
